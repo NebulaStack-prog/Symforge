@@ -2,5 +2,105 @@
 
 <img src="SF.png" width="200" alt="Symforge emblem">
 
+> Forge art from symbols.
 
-Project 25. «Symforge» – Phase III, NESTIMS.
+| Project Information | Details |
+|---|---|
+| Project ID | NS-025 |
+| Direction | Infotech |
+| Development Phase | Phase III |
+| Version | v0.2.0 |
+| Platform | Desktop (Windows / Linux) |
+| Language | Python |
+| Status | Active Development — MVP |
+
+## ✨ Overview
+
+**Symforge** is a desktop studio for creating, editing and animating ASCII art within the NESTIMS ecosystem. It converts images and videos into editable grids of real ASCII characters with individual foreground and background colors, rather than simply applying a visual filter.
+
+The application works locally and does not require an AI service or a dedicated GPU. Its modular rendering engine is designed for efficient CPU-based processing.
+
+## 📋 Key Features
+
+- Color image conversion with local glyph-shape matching, automatic aspect ratio and adjustable contrast
+- Five conversion modes: detailed color, color on black, monochrome, green terminal and existing ASCII artwork
+- Import of video and GIF animations (bounded to 240 frames and 12 FPS)
+- Editable layers, per-cell characters, RGB colors and transparency
+- Animation preview, playback timeline, undo and redo
+- Sway, wave, twinkle, pulse, snow, rain, rotation and reveal effects
+- Two editable examples: Digital Bloom and Digital Winter
+- Native `.nsa` projects and export to PNG, GIF, MP4, SVG, TXT and standalone Python scripts
+- Russian-language interface and command-line rendering
+
+## 🖥 Interface
+
+| Section | Description |
+|---|---|
+| Import | Convert an image, GIF or video into an ASCII grid |
+| Layers | Manage editable objects and their visibility |
+| Animation | Apply an effect and adjust motion parameters |
+| Brush | Edit individual symbols and colors |
+| Project | Configure cell size, font, frame rate and duration |
+| Export | Save a project or render it in a supported format |
+
+## 🗂 Architecture
+
+| Module | Purpose |
+|---|---|
+| `main.py` | GUI and command-line entry point |
+| `studio/model.py` | Grid, layer, effect and project storage |
+| `studio/converter.py` | Image, GIF and video conversion |
+| `studio/render.py` | Cached CPU renderer and animation effects |
+| `studio/procedural.py` | Experimental mathematical generators |
+| `studio/export.py` | Image, video, text and Python export |
+| `studio/ui.py` | PySide6 desktop interface |
+| `examples/` | Editable ASCII projects |
+| `tests/` | Automated tests |
+
+## 🛠 Technology Stack
+
+- Python 3.11–3.12
+- PySide6
+- NumPy
+- Pillow
+- OpenCV
+- FFmpeg (imageio-ffmpeg)
+- PyInstaller
+- pytest / GitHub Actions
+
+## 💾 Installation
+
+Clone the repository and install dependencies (Python 3.12 recommended):
+
+```bash
+git clone https://github.com/NebulaStack-prog/Symforge.git
+cd Symforge
+python -m pip install -r requirements.txt
+python main.py
+```
+
+On Windows, `run_windows.bat` creates a virtual environment and starts the studio. To build a Windows executable, run `build_windows.bat`. Distribute the entire `dist/Symforge/` directory, not just the executable.
+
+## 📤 Export Formats
+
+| Format | Output |
+|---|---|
+| NSA | Editable native project |
+| PNG | Rendered image |
+| GIF / MP4 | Animation or video |
+| SVG | Base-frame vector characters without effects |
+| TXT | Base-frame monochrome ASCII text |
+| PY | Standalone player (requires NumPy, Pillow and Tkinter) |
+
+## 🧪 Testing
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+## 📖 Development Scope
+
+Version 0.2.0 is a functional MVP. Automatic object segmentation, keyframe animation, GPU acceleration and a language switch are not implemented. Windows executable packaging and NESTIMS Launcher integration are planned for the stable release.
+
+© NESTIMS
