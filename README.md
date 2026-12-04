@@ -14,6 +14,8 @@
 | Language | Python |
 | Status | Active Development — MVP |
 
+> [![CI/CD](https://github.com/NebulaStack-prog/Symforge/actions/workflows/ci.yml/badge.svg)](https://github.com/NebulaStack-prog/Symforge/actions/workflows/ci.yml)
+
 ## ✨ Overview
 
 **Symforge** is a desktop studio for creating, editing and animating ASCII art within the NESTIMS ecosystem. It converts images and videos into editable grids of real ASCII characters with individual foreground and background colors, rather than simply applying a visual filter.
