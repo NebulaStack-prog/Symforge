@@ -9,14 +9,14 @@
 | Project ID | NS-025 |
 | Direction | Infotech |
 | Development Phase | Phase III |
-| Version | v0.2.0 |
+| Version | v0.2.1 |
 | Platform | Desktop (Windows / Linux) |
 | Language | Python |
-| Status | Active Development — MVP |
+| Status | Functional MVP — Windows release available |
 
 > [![CI/CD](https://github.com/NebulaStack-prog/Symforge/actions/workflows/ci.yml/badge.svg)](https://github.com/NebulaStack-prog/Symforge/actions/workflows/ci.yml)
 
-## ✨ Overview
+## 📖 Overview
 
 **Symforge** is a desktop studio for creating, editing and animating ASCII art within the NESTIMS ecosystem. It converts images and videos into editable grids of real ASCII characters with individual foreground and background colors, rather than simply applying a visual filter.
 
@@ -25,13 +25,21 @@ The application works locally and does not require an AI service or a dedicated 
 ## 📋 Key Features
 
 - Color image conversion with local glyph-shape matching, automatic aspect ratio and adjustable contrast
+
 - Five conversion modes: detailed color, color on black, monochrome, green terminal and existing ASCII artwork
+
 - Import of video and GIF animations (bounded to 240 frames and 12 FPS)
+
 - Editable layers, per-cell characters, RGB colors and transparency
+
 - Animation preview, playback timeline, undo and redo
+
 - Sway, wave, twinkle, pulse, snow, rain, rotation and reveal effects
+
 - Two editable examples: Digital Bloom and Digital Winter
+
 - Native `.nsa` projects and export to PNG, GIF, MP4, SVG, TXT and standalone Python scripts
+
 - Russian-language interface and command-line rendering
 
 ## 🖥 Interface
@@ -72,7 +80,15 @@ The application works locally and does not require an AI service or a dedicated 
 
 ## 💾 Installation
 
-Clone the repository and install dependencies (Python 3.12 recommended):
+- Download the Windows executable from Releases: [more...](https://github.com/NebulaStack-prog/Symforge/releases)
+
+- Download the current single-file release: [Symforge.exe — v0.2.1](https://github.com/NebulaStack-prog/Symforge/releases/download/v0.2.1/Symforge.exe)
+
+- Or run with Python original source code: [more...](main.py)
+
+### Run from source
+
+Python 3.12 is recommended.
 
 ```bash
 git clone https://github.com/NebulaStack-prog/Symforge.git
@@ -81,7 +97,18 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-On Windows, `run_windows.bat` creates a virtual environment and starts the studio. To build a Windows executable, run `build_windows.bat`. Distribute the entire `dist/Symforge/` directory, not just the executable.
+On Windows, `run_windows.bat` creates a virtual environment and starts the studio.
+
+### Build a single Windows executable
+
+From the repository root on Windows:
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m PyInstaller --clean --noconfirm --onefile --windowed --name Symforge --collect-all imageio_ffmpeg --add-data "studio;studio" --add-data "examples;examples" main.py
+```
+
+The resulting executable is `dist/Symforge.exe`. The existing `build_windows.bat` and CI workflow use the directory-based (`--onedir`) build instead; that build requires the entire `dist/Symforge/` directory.
 
 ## 📤 Export Formats
 
@@ -103,6 +130,6 @@ python -m pytest -q
 
 ## 📖 Development Scope
 
-Version 0.2.0 is a functional MVP. Automatic object segmentation, keyframe animation, GPU acceleration and a language switch are not implemented. Windows executable packaging and NESTIMS Launcher integration are planned for the stable release.
+Symforge is a functional MVP. Release v0.2.1 provides a single-file Windows executable. Automatic object segmentation, keyframe animation, GPU acceleration and a language switch are not implemented. The current source-based application also supports Linux.
 
 © NESTIMS
