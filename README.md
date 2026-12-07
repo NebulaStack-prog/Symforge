@@ -9,10 +9,10 @@
 | Project ID | NS-025 |
 | Direction | Infotech |
 | Development Phase | Phase III |
-| Version | v0.2.1 |
+| Version | v1.0.0-rc.1 (source preview) |
 | Platform | Desktop (Windows / Linux) |
 | Language | Python |
-| Status | Functional MVP — Windows release available |
+| Status | Release candidate — v0.2.1 remains the published release |
 
 > [![CI/CD](https://github.com/NebulaStack-prog/Symforge/actions/workflows/ci.yml/badge.svg)](https://github.com/NebulaStack-prog/Symforge/actions/workflows/ci.yml)
 
@@ -24,7 +24,7 @@ The application works locally and does not require an AI service or a dedicated 
 
 ## 📋 Key Features
 
-- Color image conversion with local glyph-shape matching, automatic aspect ratio and adjustable contrast
+- RGB glyph-shape matching with clean uniform backgrounds, automatic aspect ratio and adjustable contrast
 
 - Five conversion modes: detailed color, color on black, monochrome, green terminal and existing ASCII artwork
 
@@ -36,11 +36,11 @@ The application works locally and does not require an AI service or a dedicated 
 
 - Sway, wave, twinkle, pulse, snow, rain, rotation and reveal effects
 
-- Two editable examples: Digital Bloom and Digital Winter
+- Two editable examples and seven procedural presets
 
 - Native `.nsa` projects and export to PNG, GIF, MP4, SVG, TXT and standalone Python scripts
 
-- Russian-language interface and command-line rendering
+- Monochrome Russian-language editor with dedicated import controls, brush strokes, effect-free editing preview, and command-line rendering
 
 ## 🖥 Interface
 
@@ -108,7 +108,7 @@ python -m pip install -r requirements-dev.txt
 python -m PyInstaller --clean --noconfirm --onefile --windowed --name Symforge --collect-all imageio_ffmpeg --add-data "studio;studio" --add-data "examples;examples" main.py
 ```
 
-The resulting executable is `dist/Symforge.exe`. The existing `build_windows.bat` and CI workflow use the directory-based (`--onedir`) build instead; that build requires the entire `dist/Symforge/` directory.
+The resulting executable is `dist/Symforge.exe`. Both `build_windows.bat` and CI now use the single-file build. CI also checks PNG, Python and MP4 exports from the packaged executable.
 
 ## 📤 Export Formats
 
@@ -123,9 +123,9 @@ The resulting executable is `dist/Symforge.exe`. The existing `build_windows.bat
 
 ## 📖 Development Scope
 
-Symforge is a functional MVP. Release v0.2.1 provides a single-file Windows executable. Automatic object segmentation, keyframe animation, GPU acceleration and a language switch are not implemented. The current source-based application also supports Linux.
+The v1.0.0 release candidate focuses on cleaner conversion, simpler editing, cancellable media import and packaging. It preserves the native .nsa format and all export formats. The reference-art conversion matches printable glyph shapes; it is not OCR. The published v0.2.1 executable remains available until the candidate is tested on Windows. Automatic object segmentation, keyframe animation, GPU acceleration and a language switch are not implemented. The source-based application also supports Linux.
 
-📸 Screenshots
+## 📸 Screenshots (previous version)
 
 ![](SF_1.png)
 

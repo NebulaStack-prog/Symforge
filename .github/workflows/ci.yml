@@ -32,8 +32,16 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements-dev.txt
-      - run: python -m PyInstaller --noconfirm --windowed --onedir --name Symforge --collect-all imageio_ffmpeg --add-data 'studio;studio' --add-data 'examples;examples' main.py
+      - run: python -m PyInstaller --noconfirm --windowed --onefile --name Symforge --collect-all imageio_ffmpeg --add-data 'studio;studio' --add-data 'examples;examples' main.py
+      - name: Smoke test bundled executable
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path dist/Symforge.exe).Path
+          foreach ($output in @('packed-smoke.png','packed-smoke.py','packed-smoke.mp4')) {
+            $p = Start-Process -FilePath $exe -ArgumentList @('--cols','24','--rows','16','--output',$output) -Wait -PassThru
+            if ($p.ExitCode -ne 0 -or !(Test-Path $output)) { throw "Packaged export failed: $output" }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: Symforge-Windows
-          path: dist/Symforge/
+          path: dist/Symforge.exe

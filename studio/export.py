@@ -39,7 +39,7 @@ def export_animation(p,path,progress=lambda n,total:None,cancel=lambda:False):
     else: cmd+=['-filter_complex','[0:v]split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse=new=1:dither=sierra2_4a','-loop','0']
     cmd+=[str(tmp)]; renderer=Renderer(); import tempfile
     with tempfile.TemporaryFile() as err:
-        proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=err)
+        proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=err,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         try:
             for i in range(p.frame_count()):
                 if cancel(): raise InterruptedError('Export cancelled')
