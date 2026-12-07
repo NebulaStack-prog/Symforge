@@ -1,26 +1,55 @@
 from __future__ import annotations
 from pathlib import Path
+from dataclasses import replace
 import time
 from PIL import Image
 from PySide6.QtCore import Qt, QTimer, QRect, QThread, Signal, Slot
 from PySide6.QtGui import QAction, QColor, QImage, QPainter, QKeySequence
 from PySide6.QtWidgets import QMainWindow, QWidget, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QFormLayout, QComboBox, QSpinBox, QDoubleSpinBox, QSlider, QLineEdit, QCheckBox, QListWidget, QFileDialog, QMessageBox, QColorDialog, QSplitter, QScrollArea, QProgressDialog, QInputDialog, QApplication, QFrame, QTabWidget
 from .model import Project, Grid, Layer, Effect, MAX_LAYERS
-from .converter import convert, reference_ascii, import_video, import_gif, RAMP, image_dimensions
+from .converter import convert, import_video, import_gif, RAMP, image_dimensions, motion_dimensions
+from .procedural import generate, PRESETS
+from . import __version__
 from .render import Renderer, EFFECTS
 from .export import export_png, export_txt, export_svg, export_animation, export_python
-STYLE = '\nQWidget { background: #17191d; color: #e6e8ec; font-size: 13px; }\nQMainWindow, QMenuBar { background:#101216; }\nQMenuBar::item:selected, QMenu::item:selected { background:#353941; }\nQPushButton, QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit { background:#24272e; border:1px solid #393e47; border-radius:5px; padding:6px; }\nQPushButton:hover { background:#343842; } QPushButton:disabled {color:#70747e;}\nQPushButton#primary {background:#e8e9eb;color:#17191d;font-weight:bold;} QPushButton#primary:hover {background:#ffffff;}\nQListWidget {background:#111317;border:1px solid #30343b;border-radius:4px;padding:3px;}\nQListWidget::item {padding:8px;} QListWidget::item:selected {background:#3a414e;}\nQLabel#heading {font-weight:bold;color:#a6abb6;font-size:11px;letter-spacing:1px;}\nQSlider::groove:horizontal {height:4px;background:#3a3f48;border-radius:2px;}\nQSlider::handle:horizontal {background:#e2e4e9;width:12px;margin:-5px 0;border-radius:6px;}\nQSplitter::handle {background:#2b2e35;} QStatusBar {background:#101216;color:#a9aeb8;}\n'
+STYLE = """
+QWidget { background:#181818; color:#e7e7e7; font-size:12px; }
+QMainWindow, QMenuBar, QStatusBar { background:#111111; }
+QMenuBar::item:selected, QMenu::item:selected { background:#363636; }
+QPushButton, QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {
+    background:#252525; border:1px solid #3c3c3c; border-radius:4px; padding:5px;
+}
+QPushButton:hover { background:#363636; }
+QPushButton:pressed { background:#454545; }
+QPushButton:disabled { color:#737373; }
+QPushButton#primary { background:#eeeeee; color:#151515; font-weight:bold; }
+QPushButton#primary:hover { background:#ffffff; }
+QListWidget { background:#121212; border:1px solid #343434; border-radius:4px; padding:2px; }
+QListWidget::item { padding:7px; }
+QListWidget::item:selected { background:#414141; color:#ffffff; }
+QLabel#heading { font-weight:bold; color:#b5b5b5; font-size:11px; }
+QTabWidget::pane { border:1px solid #333333; }
+QTabBar::tab { background:#202020; color:#aaaaaa; padding:7px 9px; border-bottom:2px solid #303030; }
+QTabBar::tab:selected { background:#292929; color:#ffffff; border-bottom:2px solid #dddddd; }
+QSlider::groove:horizontal { height:4px; background:#3a3a3a; border-radius:2px; }
+QSlider::handle:horizontal { background:#eeeeee; width:12px; margin:-5px 0; border-radius:6px; }
+QSplitter::handle { background:#303030; }
+QScrollArea { border:0; }
+QStatusBar { color:#aaaaaa; }
+"""
 
 class Canvas(QWidget):
     clicked = Signal(int, int)
+    stroke_started = Signal()
+    stroke_finished = Signal()
 
     def __init__(self):
         super().__init__()
-        self.setMinimumSize(320, 260)
+        self.setMinimumSize(280, 220)
         self.image = None
         self.grid = (1, 1)
-        self.rect = QRect()
-        self.setMouseTracking(False)
+        self._last_cell = None
+        self._drawing = False
 
     def set_image(self, img, cols, rows):
         raw = img.tobytes()
@@ -28,26 +57,56 @@ class Canvas(QWidget):
         self.grid = (cols, rows)
         self.update()
 
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.fillRect(self.contentsRect(), QColor('#090b0e'))
+    def image_rect(self):
         if self.image is None:
-            return
-        area = self.contentsRect().adjusted(12, 12, -12, -12)
+            return QRect()
+        area = self.contentsRect().adjusted(10, 10, -10, -10)
+        if area.width()<=0 or area.height()<=0:
+            return QRect()
         size = self.image.size()
         size.scale(area.size(), Qt.AspectRatioMode.KeepAspectRatio)
-        self.rect = QRect(0, 0, size.width(), size.height())
-        self.rect.moveCenter(area.center())
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        painter.drawImage(self.rect, self.image)
+        r = QRect(0,0,size.width(),size.height())
+        r.moveCenter(area.center())
+        return r
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.fillRect(self.contentsRect(), QColor('#080808'))
+        if self.image is None:
+            return
+        r = self.image_rect()
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, r.width()<self.image.width())
+        painter.drawImage(r, self.image)
+
+    def cell_at(self, pt):
+        r = self.image_rect()
+        if not r.contains(pt) or not r.width() or not r.height():
+            return None
+        return (min(self.grid[0]-1,(pt.x()-r.x())*self.grid[0]//r.width()),
+                min(self.grid[1]-1,(pt.y()-r.y())*self.grid[1]//r.height()))
+
+    def _emit_cell(self, pt):
+        cell = self.cell_at(pt)
+        if cell is not None and cell != self._last_cell:
+            self._last_cell = cell
+            self.clicked.emit(*cell)
 
     def mousePressEvent(self, event):
-        pt = event.position().toPoint()
-        r = self.rect
-        if event.button() == Qt.MouseButton.LeftButton and r.contains(pt) and r.width() and r.height():
-            c = min(self.grid[0] - 1, (pt.x() - r.x()) * self.grid[0] // r.width())
-            row = min(self.grid[1] - 1, (pt.y() - r.y()) * self.grid[1] // r.height())
-            self.clicked.emit(c, row)
+        if event.button()==Qt.MouseButton.LeftButton and self.cell_at(event.position().toPoint()) is not None:
+            self._drawing = True
+            self._last_cell = None
+            self.stroke_started.emit()
+            self._emit_cell(event.position().toPoint())
+
+    def mouseMoveEvent(self, event):
+        if self._drawing and event.buttons() & Qt.MouseButton.LeftButton:
+            self._emit_cell(event.position().toPoint())
+
+    def mouseReleaseEvent(self, event):
+        if self._drawing and event.button()==Qt.MouseButton.LeftButton:
+            self._drawing = False
+            self.stroke_finished.emit()
+            self._last_cell = None
 
 class Job(QThread):
     progress = Signal(int, int)
@@ -68,7 +127,8 @@ class Window(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle('SYMFORGE  0.2')
+        self.setWindowTitle('Symforge  ' + __version__)
+        self.setMinimumSize(820, 520)
         self.resize(1180, 760)
         self.setStyleSheet(STYLE)
         self.p = Project(120, 80, layers=[Layer('Слой 1', Grid.blank(120, 80))])
@@ -86,6 +146,8 @@ class Window(QMainWindow):
         self.undo_stack = []
         self.redo_stack = []
         self.job = None
+        self._stroke_active = False
+        self._stroke_recorded = False
         self.ink = (255, 215, 130)
         self.paper = (0, 0, 0)
         self.build()
@@ -133,8 +195,8 @@ class Window(QMainWindow):
     def panel(self):
         w = QWidget()
         l = QVBoxLayout(w)
-        l.setContentsMargins(12, 12, 12, 12)
-        l.setSpacing(8)
+        l.setContentsMargins(9, 9, 9, 9)
+        l.setSpacing(7)
         return (w, l)
 
     def scroll(self, w):
@@ -150,20 +212,19 @@ class Window(QMainWindow):
         outer.setContentsMargins(10, 8, 10, 8)
         self.setCentralWidget(root)
         bar = QHBoxLayout()
-        title = QLabel('NESTIMS   /   SYMFORGE')
+        title = QLabel('SYMFORGE  /  NESTIMS')
         title.setStyleSheet('font-size:17px;font-weight:bold;')
         bar.addWidget(title)
         bar.addStretch()
-        for name, fn in [('Новый', self.new), ('Открыть проект', self.open_project), ('Сохранить', self.save), ('Импорт фото', self.import_image), ('Экспорт', self.export)]:
+        for name, fn in [('Новый', self.new), ('Открыть', self.open_project), ('Сохранить', self.save), ('Импорт фото', self.import_image), ('Экспорт', self.export)]:
             bar.addWidget(self.button(name, fn, name == 'Экспорт'))
         outer.addLayout(bar)
         split = QSplitter()
         outer.addWidget(split, 1)
-        left, ll = self.panel()
-        ll.addWidget(self.heading('ИМПОРТ И ПРИМЕРЫ'))
-        self.preset = self.choices([('Роза — готовая анимация', 'rose.nsa'), ('Ёлка — готовая анимация', 'christmas_tree.nsa')])
-        ll.addWidget(self.preset)
-        ll.addWidget(self.button('Открыть пример', self.preset_generate))
+        import_panel, ll = self.panel()
+        ll.addWidget(self.heading('КОНВЕРТАЦИЯ'))
+        ll.addWidget(self.button('Импорт изображения', self.import_image))
+        ll.addWidget(self.button('Импорт видео / GIF', self.import_motion))
         form = QFormLayout()
         self.cols = self.spin(12, 300, 120)
         self.rows = self.spin(8, 250, 80)
@@ -194,12 +255,20 @@ class Window(QMainWindow):
         advanced.hide()
         self.mode.currentIndexChanged.connect(self.update_mode_controls)
         self.update_mode_controls()
-        ll.addWidget(QLabel('Сетка задаёт детализацию нового изображения. Изменение полей не стирает текущую работу.'))
+        ll.addWidget(QLabel('Столбцы задают детализацию при импорте. Контраст и яркость можно изменить повторной конвертацией.'))
         ll.itemAt(ll.count() - 1).widget().setWordWrap(True)
         self.reconvert = self.button('Обновить импортированный слой', self.reconvert_image)
         self.reconvert.setEnabled(False)
         self.reconvert.setToolTip('Повторная конвертация последнего импортированного слоя. Другие слои и эффекты сохраняются.')
         ll.addWidget(self.reconvert)
+        ll.addStretch()
+        left, ll = self.panel()
+        ll.addWidget(self.heading('ПРИМЕРЫ'))
+        labels = ['Чёрная дыра', 'Океанская волна', 'Пламя', 'Цифровой дождь', 'Звёздное поле', 'Ёлка', 'Роза']
+        self.preset = self.choices([('Роза — анимация', 'rose.nsa'), ('Ёлка — анимация', 'christmas_tree.nsa')] +
+                                   [(label, 'preset:' + name) for label,name in zip(labels,PRESETS)])
+        ll.addWidget(self.preset)
+        ll.addWidget(self.button('Открыть пример', self.preset_generate))
         ll.addWidget(self.heading('СЛОИ'))
         self.layer_list = QListWidget()
         self.layer_list.currentRowChanged.connect(self.select_layer)
@@ -216,9 +285,14 @@ class Window(QMainWindow):
         center, cl = self.panel()
         self.canvas = Canvas()
         self.canvas.clicked.connect(self.paint_cell)
+        self.canvas.stroke_started.connect(self.begin_stroke)
+        self.canvas.stroke_finished.connect(self.end_stroke)
+        self.canvas_hint = QLabel('ПРЕДПРОСМОТР')
+        self.canvas_hint.setObjectName('heading')
+        cl.addWidget(self.canvas_hint)
         cl.addWidget(self.canvas, 1)
         timeline = QHBoxLayout()
-        self.play = self.button('Воспроизвести', self.toggle)
+        self.play = self.button('Воспроизвести', self.toggle, True)
         timeline.addWidget(self.play)
         self.time_label = QLabel('0.00 s')
         timeline.addWidget(self.time_label)
@@ -257,7 +331,10 @@ class Window(QMainWindow):
         for n, w in [('Видимость', self.visible), ('Непрозрачность', self.opacity), ('Эффект', self.effect), ('Сила эффекта', self.amount), ('Циклы', self.cycles)]:
             f.addRow(n, w)
         rl.addLayout(f)
-        rl.addWidget(self.button('Применить эффект', self.apply_layer))
+        rl.addWidget(self.button('Применить эффект', self.apply_layer, True))
+        hint = QLabel('После применения нажмите «Воспроизвести», чтобы увидеть движение.')
+        hint.setWordWrap(True)
+        rl.addWidget(hint)
         rl.addStretch()
         brush_panel, rl = self.panel()
         rl.addWidget(self.heading('РЕДАКТОР СИМВОЛОВ'))
@@ -270,22 +347,26 @@ class Window(QMainWindow):
         rl.addLayout(f)
         rl.addWidget(self.button('Цвет символа', lambda: self.brush_color('ink')))
         rl.addWidget(self.button('Фон ячейки', lambda: self.brush_color('paper')))
-        self.info = QLabel('Нажмите на ячейку для просмотра или редактирования.')
+        self.info = QLabel('Кисть и ластик работают с исходной сеткой без эффектов. Выберите «Просмотр», чтобы вернуться к анимации.')
         self.info.setWordWrap(True)
         rl.addWidget(self.info)
         rl.addStretch()
 
         tabs = QTabWidget()
-        tabs.addTab(self.scroll(effect_panel), 'Анимация')
+        self.tabs = tabs
+        tabs.addTab(self.scroll(import_panel), 'Импорт')
+        tabs.addTab(self.scroll(effect_panel), 'Эффект')
         tabs.addTab(self.scroll(brush_panel), 'Кисть')
-        tabs.addTab(self.scroll(project_panel), 'Проект')
+        tabs.addTab(self.scroll(project_panel), 'Холст')
         help_panel, hl = self.panel()
         for message in ('1. Импортируйте изображение или откройте готовый пример.', '2. Выберите цветной детальный режим для фотографий или готовый ASCII-арт для изображений из символов.', '3. Выберите слой, эффект и нажмите «Применить эффект».', '4. Нажмите «Воспроизвести», затем сохраните или экспортируйте результат.', 'Настройки конвертации применяются кнопкой «Обновить импортированный слой». Размер сетки при этом не меняется.'):
             label = QLabel(message); label.setWordWrap(True); hl.addWidget(label)
         hl.addStretch()
-        tabs.addTab(help_panel, 'Как пользоваться')
+        tabs.addTab(self.scroll(help_panel), '?')
+        self.brush.currentIndexChanged.connect(self.brush_changed)
         split.addWidget(tabs)
-        split.setSizes([260, 640, 280])
+        split.setChildrenCollapsible(False)
+        split.setSizes([205, 650, 310])
         split.setStretchFactor(1, 1)
         menu = self.menuBar().addMenu('Файл')
         edit = self.menuBar().addMenu('Правка')
@@ -299,7 +380,7 @@ class Window(QMainWindow):
         self.statusBar().showMessage('Импортируйте изображение или откройте пример.')
 
     def about(self):
-        QMessageBox.information(self, 'О программе', 'Symforge 0.2\nРедактор ASCII-символов, слои, эффекты и экспорт.\nРаботает локально.')
+        QMessageBox.information(self, 'О программе', 'Symforge ' + __version__ + '\nРедактор ASCII-символов, слои, эффекты и экспорт.\nРаботает локально.')
 
     def error(self, exc):
         QMessageBox.critical(self, 'NESTIMS', str(exc))
@@ -362,7 +443,7 @@ class Window(QMainWindow):
         self.seek.setRange(0, max(0, p.frame_count() - 1))
         self.syncing = False
         self.renderer.invalidate()
-        self.set_time(min(self.t, max(0, p.duration - 1 / p.fps)))
+        self.set_time(min(self.t, (p.frame_count() - 1) / p.fps))
         self.statusBar().showMessage(f'{p.cols} × {p.rows} символов | {p.size[0]} × {p.size[1]} px | слоёв: {len(p.layers)}')
 
     def sync_layer(self):
@@ -378,17 +459,41 @@ class Window(QMainWindow):
         if not self.syncing and row >= 0:
             self.selected = len(self.p.layers) - 1 - row
             self.sync_layer()
+            if self.brush.currentData() != 'Inspect':
+                self.render()
+
+    def preview_project(self):
+        # Brush coordinates must correspond to the visible, untransformed grid.
+        if self.brush.currentData() == 'Inspect':
+            return self.p
+        return replace(self.p, glow=0., layers=[replace(l,effect=Effect()) for l in self.p.layers])
+
+    def brush_changed(self, *_):
+        if self.syncing:
+            return
+        if self.brush.currentData() != 'Inspect' and self.playing:
+            self.toggle()
+        self.render()
+
+    def begin_stroke(self):
+        self._stroke_active = True
+        self._stroke_recorded = False
+
+    def end_stroke(self):
+        self._stroke_active = False
+        self._stroke_recorded = False
 
     def render(self):
         try:
-            self.canvas.set_image(self.renderer.render(self.p, self.t), self.p.cols, self.p.rows)
+            self.canvas_hint.setText('ПРЕДПРОСМОТР' if self.brush.currentData() == 'Inspect' else 'РЕДАКТИРОВАНИЕ  /  БЕЗ ЭФФЕКТОВ')
+            self.canvas.set_image(self.renderer.render(self.preview_project(), self.t), self.p.cols, self.p.rows)
         except Exception as exc:
             self.playing = False
             self.play.setText('Воспроизвести')
             self.error(exc)
 
     def set_time(self, t):
-        self.t = max(0, min(t, max(0, self.p.duration - 1 / self.p.fps)))
+        self.t = max(0, min(t, (self.p.frame_count() - 1) / self.p.fps))
         self.anchor = self.t
         self.clock = time.monotonic()
         self.seek.blockSignals(True)
@@ -402,6 +507,8 @@ class Window(QMainWindow):
             self.set_time(v / self.p.fps)
 
     def toggle(self):
+        if not self.playing and self.brush.currentData() != 'Inspect':
+            self.brush.setCurrentIndex(self.brush.findData('Inspect'))
         self.playing = not self.playing
         self.anchor = self.t
         self.clock = time.monotonic()
@@ -411,7 +518,7 @@ class Window(QMainWindow):
         if not self.playing:
             return
         t = (self.anchor + time.monotonic() - self.clock) % self.p.duration
-        frame = int(t * self.p.fps)
+        frame = min(self.p.frame_count()-1,int(t * self.p.fps))
         target = frame / self.p.fps
         if abs(target - self.t) > 1e-06:
             self.t = target
@@ -419,33 +526,44 @@ class Window(QMainWindow):
             self.seek.setValue(frame)
             self.seek.blockSignals(False)
             self.time_label.setText(f'{self.t:05.2f} s / {self.p.duration:.2f}')
-            self.render()
+            if any(l.visible and l.opacity>0 and (l.frames or (l.effect.kind!='none' and l.effect.amount)) for l in self.p.layers):
+                self.render()
 
     def confirm_discard(self):
         if not self.dirty:
             return True
         dialog = QMessageBox(self)
         dialog.setWindowTitle('Несохранённые изменения')
-        dialog.setText('Заменить текущий проект? Несохранённые изменения будут потеряны.')
-        yes = dialog.addButton('Заменить', QMessageBox.ButtonRole.DestructiveRole)
+        dialog.setText('Сохранить изменения в текущем проекте?')
+        save = dialog.addButton('Сохранить', QMessageBox.ButtonRole.AcceptRole)
+        discard = dialog.addButton('Не сохранять', QMessageBox.ButtonRole.DestructiveRole)
         no = dialog.addButton('Отмена', QMessageBox.ButtonRole.RejectRole)
-        dialog.setDefaultButton(no)
+        dialog.setDefaultButton(save)
         dialog.exec()
-        return dialog.clickedButton() is yes
+        if dialog.clickedButton() is save:
+            return self.save()
+        return dialog.clickedButton() is discard
 
     def dimensions(self):
         return (self.cols.value(), self.rows.value())
 
     def new(self):
         if self.confirm_discard():
-            c, r = self.dimensions()
-            self.replace(Project(c, r, layers=[Layer('Слой 1', Grid.blank(c, r))]))
+            try:
+                c, r = self.dimensions()
+                self.replace(Project(c, r, cell_w=self.cw.value(), cell_h=self.ch.value(), font=self.font.currentText(), layers=[Layer('Слой 1', Grid.blank(c, r))]))
+            except Exception as exc:
+                self.error(exc)
 
     def preset_generate(self):
         if self.confirm_discard():
             try:
-                root = Path(__file__).resolve().parent.parent
-                self.replace(Project.load(root / 'examples' / self.preset.currentData()))
+                name = self.preset.currentData()
+                if name.startswith('preset:'):
+                    self.replace(generate(name.split(':',1)[1], *self.dimensions()))
+                else:
+                    root = Path(__file__).resolve().parent.parent
+                    self.replace(Project.load(root / 'examples' / name))
             except Exception as exc:
                 self.error(exc)
 
@@ -455,7 +573,7 @@ class Window(QMainWindow):
         self.invert.setEnabled(not reference)
 
     def settings(self):
-        return dict(ramp=self.ramp.text(), mode=self.mode.currentData() if self.mode.currentData() != 'reference' else 'detail', contrast=self.contrast.value(), brightness=self.brightness.value(), invert=self.invert.isChecked(), fit=self.fit.isChecked(), cell_w=self.cw.value(), cell_h=self.ch.value(), font=self.font.currentText())
+        return dict(ramp=self.ramp.text(), mode=self.mode.currentData(), contrast=self.contrast.value(), brightness=self.brightness.value(), invert=self.invert.isChecked(), fit=self.fit.isChecked(), cell_w=self.cw.value(), cell_h=self.ch.value(), font=self.font.currentText())
 
     def clear_source(self):
         self.source_image = None
@@ -463,8 +581,6 @@ class Window(QMainWindow):
 
     def convert_image(self, image, c, r, settings=None):
         settings = self.settings() if settings is None else settings
-        if self.mode.currentData() == 'reference':
-            return reference_ascii(image, c, r, contrast=settings['contrast'], brightness=settings['brightness'], fit=settings['fit'], cell_w=settings['cell_w'], cell_h=settings['cell_h'])
         return convert(image, c, r, **settings)
 
     def reconvert_image(self):
@@ -513,8 +629,10 @@ class Window(QMainWindow):
                 settings.update(cell_w=self.p.cell_w, cell_h=self.p.cell_h, font=self.p.font)
                 g = self.convert_image(im, self.p.cols, self.p.rows, settings)
                 source = im.copy()
+            layer = Layer(Path(path).stem, g)
+            replace(self.p,layers=[*self.p.layers,layer]).validate()
             self.remember()
-            self.p.layers.append(Layer(Path(path).stem, g))
+            self.p.layers.append(layer)
             self.source_image, self.source_grid = source, g
             self.selected = len(self.p.layers) - 1
             self.sync()
@@ -528,12 +646,16 @@ class Window(QMainWindow):
         c, r = self.dimensions()
         settings = self.settings()
         fps = self.fps.value()
+        auto = self.auto_aspect.isChecked()
 
         def work(progress, cancel):
             f = import_gif if Path(path).suffix.lower() == '.gif' else import_video
-            l = f(path, c, r, sample_fps=min(12, fps), **settings)
-            return Project(c, r, cell_w=settings['cell_w'], cell_h=settings['cell_h'], font=settings['font'], fps=fps, duration=max(.1, len(l.frames) / l.source_fps), layers=[l])
-        self.run_job(work, lambda p: self.replace(p), 'Импорт видео (до 240 кадров)', False)
+            cols, rows = motion_dimensions(path,c,settings['cell_w'],settings['cell_h']) if auto else (c,r)
+            l = f(path, cols, rows, sample_fps=min(12, fps), progress=progress, cancel=cancel, **settings)
+            p = Project(cols, rows, cell_w=settings['cell_w'], cell_h=settings['cell_h'], font=settings['font'], fps=fps, duration=max(.1, min(120., len(l.frames) / l.source_fps)), layers=[l])
+            p.validate()
+            return p
+        self.run_job(work, lambda p: self.replace(p), 'Импорт видео (до 240 кадров)', True)
 
     def open_project(self):
         path, _ = QFileDialog.getOpenFileName(self, 'Открыть проект', '', 'Проект NESTIMS (*.nsa)')
@@ -548,7 +670,7 @@ class Window(QMainWindow):
         if as_new or not path:
             path, _ = QFileDialog.getSaveFileName(self, 'Сохранить проект', '', 'Проект NESTIMS (*.nsa)')
         if not path:
-            return
+            return False
         if not path.lower().endswith('.nsa'):
             path += '.nsa'
         try:
@@ -556,16 +678,23 @@ class Window(QMainWindow):
             self.path = path
             self.dirty = False
             self.statusBar().showMessage('Сохранено: ' + path, 4000)
+            return True
         except Exception as exc:
             self.error(exc)
+            return False
 
     def add_layer(self):
         if len(self.p.layers) >= MAX_LAYERS:
             return
-        self.remember()
-        self.p.layers.append(Layer(f'Слой {len(self.p.layers) + 1}', Grid.blank(self.p.cols, self.p.rows)))
-        self.selected = len(self.p.layers) - 1
-        self.sync()
+        try:
+            layer = Layer(f'Слой {len(self.p.layers) + 1}', Grid.blank(self.p.cols, self.p.rows))
+            replace(self.p,layers=[*self.p.layers,layer]).validate()
+            self.remember()
+            self.p.layers.append(layer)
+            self.selected = len(self.p.layers) - 1
+            self.sync()
+        except Exception as exc:
+            self.error(exc)
 
     def remove_layer(self):
         if len(self.p.layers) <= 1:
@@ -594,17 +723,13 @@ class Window(QMainWindow):
     def apply_project(self):
         vals = (self.fps.value(), self.duration.value(), self.cw.value(), self.ch.value(), self.glow.value(), self.font.currentText())
         keys = ('fps', 'duration', 'cell_w', 'cell_h', 'glow', 'font')
-        old = tuple((getattr(self.p, k) for k in keys))
         try:
+            proposed = replace(self.p, **dict(zip(keys,vals)))
+            proposed.validate()
             self.remember()
-            for k, v in zip(keys, vals):
-                setattr(self.p, k, v)
-            self.p.validate()
+            self.p = proposed
             self.sync()
         except Exception as exc:
-            for k, v in zip(keys, old):
-                setattr(self.p, k, v)
-            self.sync()
             self.error(exc)
 
     def apply_layer(self):
@@ -632,13 +757,18 @@ class Window(QMainWindow):
         g = l.at(self.t)
         tool = self.brush.currentData()
         if tool != 'Inspect':
+            if not l.visible or l.opacity<=0:
+                self.statusBar().showMessage('Сначала сделайте слой видимым.', 3000)
+                return
             if self.playing:
                 self.toggle()
             ch = self.char.text() or ' '
-            if not 32 <= ord(ch) <= 126:
-                self.error('Введите печатный ASCII-символ')
+            if tool == 'Paint' and not (len(ch)==1 and 32<=ord(ch)<=126):
+                self.statusBar().showMessage('Введите печатный ASCII-символ.', 3000)
                 return
-            self.remember()
+            if not self._stroke_active or not self._stroke_recorded:
+                self.remember()
+                self._stroke_recorded = True
             if tool == 'Erase':
                 g.alpha[r, c] = 0
             else:

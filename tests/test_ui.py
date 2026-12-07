@@ -46,3 +46,41 @@ def test_import_reconvert_preserves_layers(tmp_path, monkeypatch):
     assert np.array_equal(before,window.p.layers[0].grid.fg)
     window.dirty=False
     window.close()
+
+def test_brush_preview_and_single_undo_stroke():
+    from studio.model import Effect
+    app=QApplication.instance() or QApplication([])
+    window=Window()
+    window.p.layers[0].effect=Effect('wave',2)
+    window.brush.setCurrentIndex(window.brush.findData('Paint'))
+    assert window.preview_project().layers[0].effect.kind=='none'
+    assert window.p.layers[0].effect.kind=='wave'
+    before=len(window.undo_stack)
+    window.begin_stroke()
+    window.paint_cell(1,1)
+    window.paint_cell(2,1)
+    window.end_stroke()
+    assert len(window.undo_stack)==before+1
+    assert window.p.layers[0].grid.alpha[1,1]==255
+    assert window.p.layers[0].grid.alpha[1,2]==255
+    window.undo()
+    assert window.p.layers[0].grid.alpha[1,1]==0
+    assert window.p.layers[0].grid.alpha[1,2]==0
+    window.toggle()
+    assert window.playing and window.brush.currentData()=='Inspect'
+    window.toggle()
+    window.dirty=False
+    window.close()
+
+def test_canvas_mapping_and_procedural_example():
+    app=QApplication.instance() or QApplication([])
+    window=Window()
+    window.canvas.resize(400,300)
+    rect=window.canvas.image_rect()
+    assert window.canvas.cell_at(rect.topLeft())==(0,0)
+    assert window.canvas.cell_at(rect.bottomRight())==(window.p.cols-1,window.p.rows-1)
+    window.preset.setCurrentIndex(window.preset.findData('preset:Black hole'))
+    window.preset_generate()
+    assert window.p.layers[0].grid.alpha.any()
+    window.dirty=False
+    window.close()

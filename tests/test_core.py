@@ -108,3 +108,39 @@ def test_detail_transparency_and_dark_background():
     black=convert(Image.new('RGB',(100,100)),20,20,mode='detail',fit=False)
     assert np.all(black.chars==32)
     assert np.asarray(Renderer().render(Project(20,20,layers=[Layer('black',black)]))).max()==0
+
+def test_uniform_background_no_artificial_grid():
+    from studio.converter import RAMP
+    for rgb in [(255,255,255),(238,99,151),(70,100,130),(0,0,0)]:
+        image=Image.new('RGB',(128,96),rgb)
+        for mode in ('detail','reference'):
+            g=convert(image,16,8,mode=mode,fit=False)
+            assert np.all(g.chars==32)
+            assert np.all(g.bg==rgb)
+            out=np.asarray(Renderer().render(Project(16,8,layers=[Layer('flat',g)])))
+            assert np.all(out==rgb)
+    g=convert(Image.new('RGB',(128,96),'white'),16,8,mode='detail',ramp=RAMP.strip(),fit=False)
+    assert np.all(g.fg==g.bg)
+
+def test_reference_deterministic_color_edges():
+    from PIL import ImageDraw
+    im=Image.new('RGB',(160,120),(30,70,100))
+    ImageDraw.Draw(im).polygon([(15,15),(149,45),(55,105)],fill=(220,90,35))
+    a=convert(im,20,10,mode='reference',fit=False)
+    b=reference_ascii(im,20,10,fit=False)
+    assert np.array_equal(a.chars,b.chars)
+    assert np.array_equal(a.fg,b.fg)
+    assert len(np.unique(a.chars))>1
+
+def test_gif_dimensions_progress_and_cancel(tmp_path):
+    from studio.converter import motion_dimensions
+    path=tmp_path/'motion.gif'
+    a=Image.new('RGB',(200,100),'red')
+    b=Image.new('RGB',(200,100),'blue')
+    a.save(path,save_all=True,append_images=[b],duration=200,loop=0)
+    assert motion_dimensions(path,120)==(120,40)
+    seen=[]
+    layer=import_gif(path,16,8,sample_fps=10,mode='reference',progress=lambda n,total:seen.append(n))
+    assert len(layer.frames)==4 and seen==[1,2,3,4]
+    with pytest.raises(InterruptedError):
+        import_gif(path,16,8,cancel=lambda:True)
