@@ -121,15 +121,10 @@ The resulting executable is `dist/Symforge.exe`. The existing `build_windows.bat
 | TXT | Base-frame monochrome ASCII text |
 | PY | Standalone player (requires NumPy, Pillow and Tkinter) |
 
-## 🧪 Testing
-
-```bash
-python -m pip install -r requirements-dev.txt
-python -m pytest -q
-```
-
 ## 📖 Development Scope
 
 Symforge is a functional MVP. Release v0.2.1 provides a single-file Windows executable. Automatic object segmentation, keyframe animation, GPU acceleration and a language switch are not implemented. The current source-based application also supports Linux.
+
+📸 Screenshots
 
 © NESTIMS
