@@ -127,4 +127,10 @@ Symforge is a functional MVP. Release v0.2.1 provides a single-file Windows exec
 
 📸 Screenshots
 
+![](SF_1.png)
+
+![](SF_2.png)
+
+![](SF_3.png)
+
 © NESTIMS
