@@ -125,12 +125,20 @@ The resulting executable is `dist/Symforge.exe`. The existing `build_windows.bat
 
 Symforge is a functional MVP. Release v0.2.1 provides a single-file Windows executable. Automatic object segmentation, keyframe animation, GPU acceleration and a language switch are not implemented. The current source-based application also supports Linux.
 
-📸 Screenshots
+📸 Screenshots (Old version)
 
 ![](SF_1.png)
 
 ![](SF_2.png)
 
 ![](SF_3.png)
+
+📸 Screenshots (Last version)
+
+![](SF1.png)
+
+![](SF2.png)
+
+![](SF3.png)
 
 © NESTIMS
